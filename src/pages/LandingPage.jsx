@@ -30,6 +30,17 @@ import {
     Globe,
     Sparkles
 } from 'lucide-react';
+import { supabase } from '../lib/supabaseClient';
+
+const handleSignIn = async () => {
+    const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+            redirectTo: window.location.origin + '/dashboard'
+        }
+    });
+    if (error) console.error('Error logging in:', error);
+};
 
 const Navbar = () => (
     <nav className="glass" style={{
@@ -60,8 +71,8 @@ const Navbar = () => (
         </div>
 
         <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center' }}>
-            <Link to="/dashboard" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--foreground)' }}>Login</Link>
-            <Link to="/dashboard" className="btn btn-primary" style={{ padding: '0.6rem 1.5rem', borderRadius: '100px' }}>Try for Free</Link>
+            <button onClick={handleSignIn} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 600, color: 'var(--foreground)' }}>Login</button>
+            <button onClick={handleSignIn} className="btn btn-primary" style={{ padding: '0.6rem 1.5rem', borderRadius: '100px' }}>Try for Free</button>
         </div>
     </nav>
 );
@@ -399,9 +410,9 @@ const LandingPage = () => {
                             Unlock the potential to captivate, engage, and convert your audience like never before with our enterprise-grade outreach engine.
                         </p>
                         <div style={{ display: 'flex', justifyContent: 'center', gap: '1.5rem' }}>
-                            <Link to="/dashboard" className="btn btn-primary" style={{ padding: '1rem 2.8rem', borderRadius: '100px', fontSize: '1.1rem' }}>
+                            <button onClick={handleSignIn} className="btn btn-primary" style={{ padding: '1rem 2.8rem', borderRadius: '100px', fontSize: '1.1rem' }}>
                                 Start Growing Now <ArrowRight size={20} />
-                            </Link>
+                            </button>
                             <button className="btn btn-secondary" style={{ padding: '1rem 2.8rem', borderRadius: '100px', fontSize: '1.1rem' }}>
                                 Book a Demo
                             </button>
@@ -434,9 +445,9 @@ const LandingPage = () => {
                         <h2 style={{ color: 'white', marginBottom: '1.5rem', fontSize: '3.5rem', letterSpacing: '-0.02em', position: 'relative', zIndex: 1 }}>Ready to transform your strategy?</h2>
                         <p style={{ color: 'rgba(255,255,255,0.8)', maxWidth: '600px', margin: '0 auto 3.5rem', fontSize: '1.25rem', position: 'relative', zIndex: 1 }}>Join 2,000+ sales teams who are winning more deals every single day with LeadGen.AI.</p>
                         <div style={{ position: 'relative', zIndex: 1 }}>
-                            <Link to="/dashboard" className="btn" style={{ background: 'white', color: 'var(--accent)', padding: '1.25rem 3.5rem', borderRadius: '100px', fontWeight: 700, fontSize: '1.1rem', display: 'inline-block' }}>
+                            <button onClick={handleSignIn} className="btn" style={{ background: 'white', color: 'var(--accent)', padding: '1.25rem 3.5rem', borderRadius: '100px', fontWeight: 700, fontSize: '1.1rem', display: 'inline-block', border: 'none', cursor: 'pointer' }}>
                                 Join the Waitlist
-                            </Link>
+                            </button>
                         </div>
                     </div>
                 </div>

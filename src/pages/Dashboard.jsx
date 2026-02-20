@@ -252,23 +252,50 @@ const Dashboard = () => {
     const handleScrapeRequest = async (config) => {
         console.log("Scrape Config: ", config);
 
-        // Mark scraping as active so we auto-switch tabs when real leads arrive
-        isScrapingActive.current = true;
-
-        // Send to N8N
         try {
+            // Check limits securely via Supabase
+            const { data: sessionInfo } = await supabase.auth.getSession();
+            const userId = sessionInfo?.session?.user?.id;
+
+            if (!userId) {
+                alert("Please log in to use the Deep Scrape tool.");
+                return;
+            }
+
+            const { data: settings } = await supabase
+                .from('user_settings')
+                .select('scrape_count')
+                .eq('id', userId)
+                .single();
+
+            const currentCount = settings?.scrape_count || 0;
+
+            if (currentCount >= 3) {
+                alert("You have reached your limit of 3 Deep Scrapes on the portfolio demo. Please upgrade or try again later.");
+                return;
+            }
+
+            // Mark scraping as active so we auto-switch tabs when real leads arrive
+            isScrapingActive.current = true;
+
             const webhookUrl = import.meta.env.VITE_N8N_WEBHOOK_URL;
-            // Ideally use a different webhook for scraping tasks, but for MVP we can use the same
-            // or add a 'type' field.
             if (webhookUrl) {
                 await fetch(webhookUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ type: 'SCRAPE_JOB', ...config })
+                    body: JSON.stringify({ type: 'SCRAPE_JOB', ...config, session_email: sessionInfo.session.user.email })
                 });
+
+                // Update scrape count
+                await supabase
+                    .from('user_settings')
+                    .upsert({ id: userId, scrape_count: currentCount + 1 });
+
+                alert(`Scrape requested successfully! You have ${2 - currentCount} scrapes remaining.`);
             }
         } catch (e) {
             console.error(e);
+            alert("Error initiating scrape request: " + e.message);
         }
     };
 
@@ -384,7 +411,7 @@ const Dashboard = () => {
                             Auto-enriching new leads...
                         </div>
                     </div>
-                    <SidebarLink icon={LogOut} label="Log Out" />
+                    <SidebarLink icon={LogOut} label="Log Out" onClick={() => supabase.auth.signOut()} />
                 </div>
             </div>
 
