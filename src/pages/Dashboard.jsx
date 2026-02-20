@@ -27,6 +27,7 @@ import LeadCaptureModal from '../components/LeadCaptureModal';
 import DeepScrapeSection from '../components/DeepScrapeSection';
 import EmailComposeModal from '../components/EmailComposeModal';
 import SettingsSection from '../components/SettingsSection';
+import { useAuth } from '../contexts/AuthContext';
 
 const SidebarLink = ({ icon: Icon, label, active, onClick }) => (
     <div
@@ -120,6 +121,8 @@ const Dashboard = () => {
         { id: 3, name: 'David Kim', email: 'david.k@innovate.co', score: 'COLD ❄️', status: 'Follow Up', source: 'LinkedIn' },
         { id: 4, name: 'Emma Wilson', email: 'e.wilson@growth.io', score: 'HOT 🔥', status: 'Proposal Sent', source: 'Referral' },
     ]);
+
+    const { user, logout } = useAuth();
 
     // Refs for Auto-Navigation
     const prevLeadsCount = React.useRef(leads.length);
@@ -253,9 +256,8 @@ const Dashboard = () => {
         console.log("Scrape Config: ", config);
 
         try {
-            // Check limits securely via Supabase
-            const { data: sessionInfo } = await supabase.auth.getSession();
-            const userId = sessionInfo?.session?.user?.id;
+            // Check limits securely via our Google user
+            const userId = user?.sub; // 'sub' is the unique Google user ID
 
             if (!userId) {
                 alert("Please log in to use the Deep Scrape tool.");
@@ -283,7 +285,7 @@ const Dashboard = () => {
                 await fetch(webhookUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ type: 'SCRAPE_JOB', ...config, session_email: sessionInfo.session.user.email })
+                    body: JSON.stringify({ type: 'SCRAPE_JOB', ...config, session_email: user.email })
                 });
 
                 // Update scrape count
@@ -411,7 +413,7 @@ const Dashboard = () => {
                             Auto-enriching new leads...
                         </div>
                     </div>
-                    <SidebarLink icon={LogOut} label="Log Out" onClick={() => supabase.auth.signOut()} />
+                    <SidebarLink icon={LogOut} label="Log Out" onClick={logout} />
                 </div>
             </div>
 

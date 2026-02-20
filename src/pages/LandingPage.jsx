@@ -30,19 +30,10 @@ import {
     Globe,
     Sparkles
 } from 'lucide-react';
-import { supabase } from '../lib/supabaseClient';
+import { useGoogleLogin } from '@react-oauth/google';
+import { useAuth } from '../contexts/AuthContext';
 
-const handleSignIn = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-            redirectTo: window.location.origin + '/dashboard'
-        }
-    });
-    if (error) console.error('Error logging in:', error);
-};
-
-const Navbar = () => (
+const Navbar = ({ onLogin }) => (
     <nav className="glass" style={{
         position: 'fixed',
         top: '1.5rem',
@@ -71,8 +62,8 @@ const Navbar = () => (
         </div>
 
         <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center' }}>
-            <button onClick={handleSignIn} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 600, color: 'var(--foreground)' }}>Login</button>
-            <button onClick={handleSignIn} className="btn btn-primary" style={{ padding: '0.6rem 1.5rem', borderRadius: '100px' }}>Try for Free</button>
+            <button onClick={onLogin} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 600, color: 'var(--foreground)' }}>Login</button>
+            <button onClick={onLogin} className="btn btn-primary" style={{ padding: '0.6rem 1.5rem', borderRadius: '100px' }}>Try for Free</button>
         </div>
     </nav>
 );
@@ -374,10 +365,34 @@ const Integrations = () => (
 );
 
 const LandingPage = () => {
+    const { login } = useAuth();
+
+    // We can't use useGoogleLogin directly because we need the credential (JWT) 
+    // to decode user email/name. useGoogleLogin with flow='implicit' gives an access token.
+    // However, if we need the identity token, it's easier to use the standard Google Identity services
+    // Wait, the new @react-oauth/google's useGoogleLogin returns an access token. 
+    // Let's use it and fetch user info.
+    const handleSignIn = useGoogleLogin({
+        onSuccess: async (tokenResponse) => {
+            try {
+                const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                    headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
+                });
+                const userInfo = await res.json();
+
+                // store user info in context
+                login(userInfo);
+            } catch (err) {
+                console.error("Failed to fetch user info", err);
+            }
+        },
+        onError: () => console.log('Login Failed'),
+    });
+
     return (
         <div style={{ minHeight: '100vh', background: 'var(--background)', overflowX: 'hidden', position: 'relative' }}>
             <div className="bg-gradient-mesh" style={{ opacity: 0.4 }} />
-            <Navbar />
+            <Navbar onLogin={handleSignIn} />
 
             {/* Hero Section */}
             <section style={{ paddingTop: '200px', paddingBottom: '100px', position: 'relative', textAlign: 'center' }}>
