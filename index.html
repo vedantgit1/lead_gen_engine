@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+  <head><script>window.onerror = function(msg, url, line, col, error) { fetch('/error_report', {method:'POST', body: JSON.stringify({msg, line, col, stack: error ? error.stack : ''})}); }; window.onunhandledrejection = function(e) { fetch('/error_report', {method:'POST', body: JSON.stringify({msg: e.reason.message, stack: e.reason.stack})}); };</script>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LeadGen Engine | Enterprise Lead Generation & Enrichment</title>
+    <meta name="description" content="The ultimate enterprise-ready lead generation engine. Find, enrich, and score high-value leads with AI-powered intelligence." />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

@@ -1,0 +1,159 @@
+{
+    "name": "AI Email Generator (Supabase)",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "generate-email",
+                "responseMode": "onReceived",
+                "options": {}
+            },
+            "id": "webhook-email",
+            "name": "Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                240,
+                300
+            ],
+            "webhookId": "email-gen-trigger"
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "key",
+                            "value": "={{$env.GEMINI_API_KEY}}"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "contents",
+                            "value": "={{ [{\n    \"parts\": [{\n      \"text\": \"You are an expert B2B sales strategist.\\n\\nLead details:\\nName: \" + ($json.body.name || 'Professional') + \"\\nCompany: \" + ($json.body.company || \"their company\") + \"\\nIndustry: \" + ($json.body.industry || \"their industry\") + \"\\nLead Score: \" + ($json.body.score || \"WARM\") + \"\\nSource: \" + ($json.body.source || \"LinkedIn\") + \"\\n\\nWrite a short personalized cold outreach email.\\n- Maximum 120 words\\n- Professional tone\\n- Reference their industry\\n- Mention a clear benefit\\n- End with a low-pressure CTA\\n- Do not sound spammy\\n\\nReturn ONLY the email body text.\"\n    }]\n  }] }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "gemini-email",
+            "name": "Gemini 2.0 Flash",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                460,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "resource": "message",
+                "subject": "Quick question regarding {{$node[\"Webhook\"].json[\"body\"][\"industry\"] || 'your business'}}",
+                "message": "={{ $json.candidates[0].content.parts[0].text }}",
+                "toEmail": "={{ $node[\"Webhook\"].json[\"body\"][\"email\"] }}"
+            },
+            "id": "gmail-send",
+            "name": "Gmail (Send)",
+            "type": "n8n-nodes-base.gmail",
+            "typeVersion": 2,
+            "position": [
+                680,
+                300
+            ],
+            "credentials": {
+                "gmailOAuth2": {
+                    "id": "GMAIL_CRED_ID",
+                    "name": "Gmail Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "return [{\n  json: {\n    id: $node[\"Webhook\"].json[\"body\"][\"id\"],\n    status: \"Contacted\"\n  }\n}];"
+            },
+            "id": "prepare-supabase",
+            "name": "Prepare Supabase Update",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                900,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "update",
+                "tableId": "leads_v2",
+                "updateKey": "id",
+                "columns": "status"
+            },
+            "id": "supabase-update",
+            "name": "Supabase (Update Status)",
+            "type": "n8n-nodes-base.supabase",
+            "typeVersion": 1,
+            "position": [
+                1120,
+                300
+            ],
+            "credentials": {
+                "supabaseApi": {
+                    "id": "SUPABASE_CRED_ID",
+                    "name": "Supabase account"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Gemini 2.0 Flash",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Gemini 2.0 Flash": {
+            "main": [
+                [
+                    {
+                        "node": "Gmail (Send)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Gmail (Send)": {
+            "main": [
+                [
+                    {
+                        "node": "Prepare Supabase Update",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Prepare Supabase Update": {
+            "main": [
+                [
+                    {
+                        "node": "Supabase (Update Status)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

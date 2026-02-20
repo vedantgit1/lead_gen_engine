@@ -1,0 +1,115 @@
+{
+    "name": "Fetch Leads API (Google Sheets)",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "GET",
+                "path": "fetch-leads",
+                "responseMode": "onReceived",
+                "options": {}
+            },
+            "id": "webhook-fetch",
+            "name": "Webhook (Fetch Leads)",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                240,
+                300
+            ],
+            "webhookId": "fetch-leads-trigger"
+        },
+        {
+            "parameters": {
+                "operation": "read",
+                "sheetId": {
+                    "__rl": true,
+                    "value": "YOUR_SHEET_ID_HERE",
+                    "mode": "id"
+                },
+                "range": "A:I",
+                "options": {
+                    "returnAllMatch": true
+                }
+            },
+            "id": "read-sheets",
+            "name": "Google Sheets (Read)",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 3,
+            "position": [
+                460,
+                300
+            ],
+            "credentials": {
+                "googleSheetsOAuth2Api": {
+                    "id": "GOOGLE_SHEETS_CRED_ID",
+                    "name": "Google Sheets Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "// Map Google Sheets Rows to Clean JSON for React\nconst rows = items.map(item => item.json);\n\n// Clean up keys (Sheet headers to lowercase keys)\nconst cleanData = rows.map((row, index) => ({\n  id: index + 1,\n  name: row['name'] || row['Name'] || 'Lead ' + (index + 1),\n  company: row['company'] || row['Company'] || 'Unknown',\n  email: row['email'] || row['Email'] || null,\n  phone: row['phone'] || row['Phone'] || null,\n  score: row['score'] || row['Score'] || 'PENDING',\n  status: row['status'] || row['Status'] || 'New',\n  source: row['platform'] || 'Deep Scrape',\n  industry: row['industry'] || 'Unknown'\n}));\n\nreturn cleanData.map(item => ({ json: item }));"
+            },
+            "id": "format-response",
+            "name": "Format JSON Response",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                680,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={{ $json }}",
+                "options": {
+                    "responseCode": 200
+                }
+            },
+            "id": "respond-ok",
+            "name": "Respond to Webhook",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                900,
+                300
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook (Fetch Leads)": {
+            "main": [
+                [
+                    {
+                        "node": "Google Sheets (Read)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Google Sheets (Read)": {
+            "main": [
+                [
+                    {
+                        "node": "Format JSON Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format JSON Response": {
+            "main": [
+                [
+                    {
+                        "node": "Respond to Webhook",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

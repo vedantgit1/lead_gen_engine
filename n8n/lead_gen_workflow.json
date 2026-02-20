@@ -1,0 +1,131 @@
+{
+    "name": "Lead Gen Engine v1",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "lead-capture",
+                "options": {}
+            },
+            "id": "1",
+            "name": "Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                460,
+                340
+            ],
+            "webhookId": "0e5b3c2d-9860-496e-a320-eb41be93d5f9"
+        },
+        {
+            "parameters": {
+                "model": "gpt-4-turbo-preview",
+                "prompt": "Analyze this lead's intention and budget to categorize them as HOT, WARM, or COLD.\n\nInput:\nName: {{ $json.body.name }}\nIntent: {{ $json.body.intent }}\nBudget: {{ $json.body.budget }}\n\nRules:\n- HOT: Urgent need OR Budget > $5000\n- WARM: Hiring/Growth intent OR Budget > $1000\n- COLD: Anything else\n\nOutput ONLY the category name (HOT, WARM, COLD). No explanation."
+            },
+            "id": "2",
+            "name": "AI Qualify",
+            "type": "n8n-nodes-base.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                340
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "YOUR_OPENAI_CREDENTIAL_ID",
+                    "name": "OpenAI account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "authentication": "googleSheets",
+                "operation": "append",
+                "sheetId": {
+                    "__rl": true,
+                    "value": "YOUR_SHEET_ID_HERE",
+                    "mode": "id"
+                },
+                "range": "A:E",
+                "options": {}
+            },
+            "id": "3",
+            "name": "Save to Sheets",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 4,
+            "position": [
+                900,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "channel": "leads-channel",
+                "text": "=🚀 New Lead Captured!\nName: {{ $json.body.name }}\nScore: {{ $json.text }}\nEmail: {{ $json.body.email }}\nBudget: {{ $json.body.budget }}",
+                "otherOptions": {}
+            },
+            "id": "4",
+            "name": "Slack Alert",
+            "type": "n8n-nodes-base.slack",
+            "typeVersion": 2,
+            "position": [
+                900,
+                440
+            ]
+        },
+        {
+            "parameters": {
+                "fromEmail": "sales@yourcompany.com",
+                "toEmail": "{{ $json.body.email }}",
+                "subject": "Thanks for reaching out, {{ $json.body.name }}!",
+                "text": "Hi {{ $json.body.name }},\n\nThanks for your interest in our Lead Gen Engine. We've received your request regarding \"{{ $json.body.intent }}\" and will reach out shortly.\n\nBest,\nThe LeadGen Team",
+                "html": "<p>Hi {{ $json.body.name }},</p><p>Thanks for your interest in our Lead Gen Engine. We've received your request regarding \"{{ $json.body.intent }}\" and will reach out shortly.</p><p>Best,<br>The LeadGen Team</p>"
+            },
+            "id": "5",
+            "name": "Auto Reply Email",
+            "type": "n8n-nodes-base.email",
+            "typeVersion": 2,
+            "position": [
+                1120,
+                340
+            ]
+        }
+    ],
+    "pinData": {},
+    "connections": {
+        "Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "AI Qualify",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "AI Qualify": {
+            "main": [
+                [
+                    {
+                        "node": "Save to Sheets",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Slack Alert",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Auto Reply Email",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "active": false,
+    "settings": {}
+}

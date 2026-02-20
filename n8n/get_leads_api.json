@@ -1,0 +1,115 @@
+{
+    "name": "API - Get Leads",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "GET",
+                "path": "get-leads",
+                "responseMode": "onReceived",
+                "options": {
+                    "responseHeaders": {
+                        "entries": [
+                            {
+                                "name": "Access-Control-Allow-Origin",
+                                "value": "*"
+                            }
+                        ]
+                    }
+                }
+            },
+            "name": "Webhook (GET Leads)",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                240,
+                300
+            ],
+            "id": "webhook-get",
+            "webhookId": "get-leads-trigger"
+        },
+        {
+            "parameters": {
+                "sheetId": "YOUR_SHEET_ID_HERE",
+                "range": "A:G",
+                "options": {
+                    "firstRowAsHeaders": true
+                }
+            },
+            "name": "Read Google Sheet",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 3,
+            "position": [
+                460,
+                300
+            ],
+            "id": "read-sheet",
+            "credentials": {
+                "googleSheetsOAuth2Api": {
+                    "id": "GOOGLE_SHEETS_CRED_ID",
+                    "name": "Google Sheets"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "// Map Sheet Rows to Dashboard Format\n// Assumes Headers: Name, Title, Description, URL, Email, Phone, Score\n\nconst rows = items.map((item, index) => {\n  const data = item.json;\n  return {\n    id: index + 100, // Offset to avoid conflict with static IDs\n    name: data['Name'] || data['name'] || 'Unknown',\n    email: data['Email'] || data['email'] || '',\n    score: data['Score'] || data['initialScore'] || 'COLD ❄',\n    status: 'New Lead',\n    source: data['platform'] || 'Deep Scrape',\n    phone: data['Phone'] || ''\n  };\n});\n\nreturn rows.reverse(); // Show newest first"
+            },
+            "name": "Format Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                680,
+                300
+            ],
+            "id": "format-data"
+        },
+        {
+            "parameters": {
+                "options": {}
+            },
+            "name": "Respond to Webhook",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                900,
+                300
+            ],
+            "id": "respond"
+        }
+    ],
+    "connections": {
+        "Webhook (GET Leads)": {
+            "main": [
+                [
+                    {
+                        "node": "Read Google Sheet",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Read Google Sheet": {
+            "main": [
+                [
+                    {
+                        "node": "Format Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format Data": {
+            "main": [
+                [
+                    {
+                        "node": "Respond to Webhook",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

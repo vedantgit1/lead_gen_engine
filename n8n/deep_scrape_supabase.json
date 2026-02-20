@@ -1,0 +1,312 @@
+{
+    "name": "Deep Scrape Engine (Supabase)",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "deep-scrape",
+                "responseMode": "onReceived",
+                "options": {}
+            },
+            "id": "webhook-trigger",
+            "name": "Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                200,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const body = items[0].json.body || {};\nconst platform = String(body.platform || 'linkedin').toLowerCase();\nconst roles = Array.isArray(body.roles) ? body.roles : (typeof body.roles === 'string' ? body.roles.split(',').map(r => r.trim()) : ['Decision Maker']);\nconst industry = body.industry || 'Any Industry';\nlet locationStr = '';\nif (typeof body.location === 'object' && body.location !== null) {\n  locationStr = body.location.city || '';\n} else {\n  locationStr = body.location || '';\n}\n\nlet siteOperator = `site:${platform}.com`;\nif (platform === 'linkedin') {\n    siteOperator = 'site:linkedin.com/in/';\n} else if (platform === 'twitter' || platform === 'x') {\n    siteOperator = 'site:twitter.com OR site:x.com';\n} else if (platform === 'facebook') {\n    siteOperator = 'site:facebook.com';\n}\n\nconst roleString = roles.map(r => `\"${r}\"`).join(' OR ');\nlet queryParts = [siteOperator];\n\nif (platform === 'linkedin') {\n    queryParts.push(`(${roleString})`);\n    if (industry && industry.toLowerCase() !== 'any industry') queryParts.push(`\"${industry}\"`);\n    if (locationStr) queryParts.push(`\"${locationStr}\"`);\n    queryParts.push('(\"email\" OR \"contact\" OR \"@\")');\n} else {\n    queryParts.push(`(${roleString})`);\n    if (industry && industry.toLowerCase() !== 'any industry') queryParts.push(industry);\n    if (locationStr) queryParts.push(locationStr);\n    queryParts.push('(\"@gmail.com\" OR \"@yahoo.com\" OR \"@hotmail.com\" OR \"contact\")');\n}\n\nconst query = queryParts.join(' ');\n\nreturn {\n  json: {\n    finalQuery: query,\n    industry: industry,\n    roles: roles.join(', '),\n    platform: platform,\n    locationStr: locationStr\n  }\n};"
+            },
+            "id": "query-builder",
+            "name": "Build Search Query",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                420,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://api.apify.com/v2/acts/apify~google-search-scraper/run-sync-get-dataset-items",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "Authorization",
+                            "value": "Bearer {{$env.APIFY_API_TOKEN}}"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "queries",
+                            "value": "={{ $json.finalQuery }}"
+                        },
+                        {
+                            "name": "resultsPerPage",
+                            "value": 20
+                        },
+                        {
+                            "name": "maxPagesPerQuery",
+                            "value": 1
+                        },
+                        {
+                            "name": "languageCode",
+                            "value": "en"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "apify-http",
+            "name": "Apify Google Scrape",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                640,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const responseData = items[0].json;\nlet results = [];\n\nif (Array.isArray(responseData)) {\n    results = responseData;\n} else if (responseData.organicResults && responseData.organicResults.length > 0) {\n    results = responseData.organicResults;\n} else if (responseData.suggestedResults && responseData.suggestedResults.length > 0) {\n    results = responseData.suggestedResults;\n} else if (responseData.items && responseData.items.length > 0) {\n    results = responseData.items;\n} else if (responseData.organicResults) {\n    results = responseData.suggestedResults || [];\n} else {\n    results = [responseData];\n}\n\nconst leads = [];\nresults.forEach(item => {\n  const title = item.title || item.name || '';\n  const description = item.description || item.snippet || '';\n  const url = item.url || item.link || '';\n  if (!title && !url) return;\n\n  const emailRegex = /[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,6}/g;\n  const emails = description.match(emailRegex) || [];\n  const email = emails.length > 0 ? emails[0] : null;\n\n  const phoneRegex = /[+]?\\(?[0-9]{1,4}\\)?[\\s.-]?[0-9]{3,}[\\s.-]?[0-9]{4,}/g;\n  const phones = description.match(phoneRegex) || [];\n  const phone = phones.length > 0 ? phones[0] : null;\n\n  let initialScore = 'PENDING';\n  if (!email && !phone) initialScore = 'Very Low';\n\n  leads.push({\n    json: {\n      rawTitle: title,\n      rawDescription: description,\n      url,\n      email,\n      phone,\n      initialScore,\n      platform: $('Build Search Query').item.json.platform || 'Deep Scrape'\n    }\n  });\n});\n\nif (leads.length === 0) return [{ json: { error: 'No Leads Found', initialScore: 'Very Low' } }];\nreturn leads;"
+            },
+            "id": "validate-contacts",
+            "name": "Validate & Extract",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                860,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{$json.initialScore}}",
+                            "operation": "notEqual",
+                            "value2": "Very Low"
+                        }
+                    ]
+                }
+            },
+            "id": "check-validity",
+            "name": "Is Contact Found?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                1080,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "key",
+                            "value": "={{$env.GEMINI_API_KEY}}"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "contents",
+                            "value": "={{ [{\n    \"parts\": [{\n      \"text\": \"Return ONLY a valid JSON object. Do not include markdown formatting or backticks. Analyze this raw text to extract: 1. `name` (Person's name OR Company Name if generic), 2. `company` (Organization Name if found), 3. `role` (Extract their specific role from the raw text, keep it short like 'Founder' or 'CEO'. If missing, default to NULL), 4. `rating` (HOT, WARM, or COLD based on relevance to: \" + ($('Build Search Query').item.json.industry || 'Unknown') + \" and \" + ($('Build Search Query').item.json.roles || 'Unknown') + \"), 5. `email` (If found), 6. `phone` (If found).\\n\\nRaw Title: \" + $json.rawTitle + \"\\nRaw Description: \" + $json.rawDescription + \"\\n\\nOutput Format: { \\\"name\\\": \\\"...\\\", \\\"company\\\": \\\"...\\\", \\\"role\\\": \\\"...\\\", \\\"rating\\\": \\\"HOT|WARM|COLD\\\", \\\"email\\\": \\\"...\\\", \\\"phone\\\": \\\"...\\\" }\"\n    }]\n  }] }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "gemini-score",
+            "name": "Gemini Extraction",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                1300,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "return items.map((item, index) => {\n    const aiResponseText = item.json.candidates?.[0]?.content?.parts?.[0]?.text || \"{}\";\n    const cleanJson = aiResponseText.replace(/```json/g, '').replace(/```/g, '').trim();\n    let aiData = {};\n    try { aiData = JSON.parse(cleanJson); } catch (e) { aiData = { rating: 'PENDING' }; }\n\n    const originalItems = $items(\"Is Contact Found?\", 0, 0);\n    const originalData = originalItems && originalItems[index] ? originalItems[index].json : {};\n\n    const cleanData = {};\n    for (const key in originalData) {\n        if (key !== 'initialScore') cleanData[key] = originalData[key];\n    }\n\n    // Get the base query data to carry over metadata\n    const queryData = $('Build Search Query').item.json || {};\n\n    return {\n        json: {\n            ...cleanData,\n            name: aiData.name || cleanData.rawTitle || 'Unknown Lead',\n            company: aiData.company || 'Start-up',\n            score: aiData.rating || 'WARM',\n            email: cleanData.email || aiData.email || null,\n            phone: cleanData.phone || aiData.phone || null,\n            industry: aiData.industry || queryData.industry || null,\n            role: aiData.role || queryData.roles || null,\n            location: queryData.locationStr || null \n        }\n    };\n});"
+            },
+            "id": "parse-ai",
+            "name": "Merge AI Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                1520,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "tableId": "leads_v2",
+                "mapperMode": "mapping",
+                "fieldsUi": {
+                    "fieldValues": [
+                        {
+                            "fieldId": "name",
+                            "fieldValue": "={{ $json.name }}"
+                        },
+                        {
+                            "fieldId": "company",
+                            "fieldValue": "={{ $json.company }}"
+                        },
+                        {
+                            "fieldId": "email",
+                            "fieldValue": "={{ $json.email }}"
+                        },
+                        {
+                            "fieldId": "phone",
+                            "fieldValue": "={{ $json.phone }}"
+                        },
+                        {
+                            "fieldId": "score",
+                            "fieldValue": "={{ $json.score }}"
+                        },
+                        {
+                            "fieldId": "source",
+                            "fieldValue": "={{ $json.platform }}"
+                        },
+                        {
+                            "fieldId": "url",
+                            "fieldValue": "={{ $json.url }}"
+                        },
+                        {
+                            "fieldId": "raw_description",
+                            "fieldValue": "={{ $json.rawDescription }}"
+                        },
+                        {
+                            "fieldId": "raw_title",
+                            "fieldValue": "={{ $json.rawTitle }}"
+                        },
+                        {
+                            "fieldId": "role",
+                            "fieldValue": "={{ $json.role }}"
+                        },
+                        {
+                            "fieldId": "location",
+                            "fieldValue": "={{ $json.location }}"
+                        },
+                        {
+                            "fieldId": "industry",
+                            "fieldValue": "={{ $json.industry }}"
+                        }
+                    ]
+                }
+            },
+            "id": "supabase-insert",
+            "name": "Supabase (Insert Lead)",
+            "type": "n8n-nodes-base.supabase",
+            "typeVersion": 1,
+            "position": [
+                1740,
+                240
+            ],
+            "credentials": {
+                "supabaseApi": {
+                    "id": "SUPABASE_CRED_ID",
+                    "name": "Supabase account"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Build Search Query",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Build Search Query": {
+            "main": [
+                [
+                    {
+                        "node": "Apify Google Scrape",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Apify Google Scrape": {
+            "main": [
+                [
+                    {
+                        "node": "Validate & Extract",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Validate & Extract": {
+            "main": [
+                [
+                    {
+                        "node": "Is Contact Found?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Is Contact Found?": {
+            "main": [
+                [
+                    {
+                        "node": "Gemini Extraction",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Gemini Extraction": {
+            "main": [
+                [
+                    {
+                        "node": "Merge AI Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Merge AI Data": {
+            "main": [
+                [
+                    {
+                        "node": "Supabase (Insert Lead)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

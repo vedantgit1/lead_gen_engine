@@ -1,0 +1,185 @@
+{
+    "name": "AI Email Generator & Sender",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "generate-email",
+                "responseMode": "onReceived",
+                "options": {}
+            },
+            "id": "webhook-email",
+            "name": "Webhook (Generate Email)",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                240,
+                300
+            ],
+            "webhookId": "email-gen-trigger"
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "key",
+                            "value": "={{$env.GEMINI_API_KEY}}"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "contents",
+                            "value": "={{ [{\n    \"parts\": [{\n      \"text\": \"You are an expert B2B sales strategist.\\n\\nLead details:\\nName: \" + $json.body.name + \"\\nCompany: \" + ($json.body.company || \"their company\") + \"\\nIndustry: \" + ($json.body.industry || \"their industry\") + \"\\nLead Score: \" + ($json.body.score || \"WARM\") + \"\\nSource: \" + ($json.body.source || \"LinkedIn\") + \"\\n\\nWrite a short personalized cold outreach email.\\n- Maximum 120 words\\n- Professional tone\\n- Reference their industry\\n- Mention a clear benefit\\n- End with a low-pressure CTA\\n- Do not sound spammy\\n\\nReturn ONLY the email body text.\"\n    }]\n  }] }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "gemini-email",
+            "name": "HTTP Request (Gemini 2.0 Flash)",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                460,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "resource": "message",
+                "subject": "Quick question regarding {{$node[\"Webhook (Generate Email)\"].json[\"body\"][\"industry\"] || 'your business'}}",
+                "message": "={{ $json.candidates[0].content.parts[0].text }}",
+                "toEmail": "={{ $node[\"Webhook (Generate Email)\"].json[\"body\"][\"email\"] }}"
+            },
+            "id": "gmail-send",
+            "name": "Gmail (Send)",
+            "type": "n8n-nodes-base.gmail",
+            "typeVersion": 2,
+            "position": [
+                680,
+                300
+            ],
+            "credentials": {
+                "gmailOAuth2": {
+                    "id": "GMAIL_CRED_ID",
+                    "name": "Gmail Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "// Prepare data for sheet update\nreturn {\n  json: {\n    email: $('Webhook (Generate Email)').item.json.body.email,\n    status: 'Contacted',\n    contacted_at: new Date().toISOString()\n  }\n};"
+            },
+            "id": "prep-update",
+            "name": "Prepare Update Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                900,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "update",
+                "sheetId": "YOUR_SHEET_ID_HERE",
+                "range": "A:H",
+                "options": {
+                    "valueInputMode": "USER_ENTERED"
+                }
+            },
+            "id": "update-sheet",
+            "name": "Update Sheet (Status)",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 3,
+            "position": [
+                1120,
+                300
+            ],
+            "credentials": {
+                "googleSheetsOAuth2Api": {
+                    "id": "GOOGLE_SHEETS_CRED_ID",
+                    "name": "Google Sheets"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "options": {}
+            },
+            "id": "respond-ok",
+            "name": "Respond OK",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                300
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook (Generate Email)": {
+            "main": [
+                [
+                    {
+                        "node": "HTTP Request (Gemini 2.0 Flash)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "HTTP Request (Gemini 2.0 Flash)": {
+            "main": [
+                [
+                    {
+                        "node": "Gmail (Send)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Gmail (Send)": {
+            "main": [
+                [
+                    {
+                        "node": "Prepare Update Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Prepare Update Data": {
+            "main": [
+                [
+                    {
+                        "node": "Update Sheet (Status)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Update Sheet (Status)": {
+            "main": [
+                [
+                    {
+                        "node": "Respond OK",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

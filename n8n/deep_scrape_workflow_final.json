@@ -1,0 +1,265 @@
+{
+    "name": "Deep Scrape Engine (HTTP + Gemini) v2.0",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "deep-scrape",
+                "responseMode": "onReceived"
+            },
+            "id": "webhook-trigger",
+            "name": "Webhook (Dashboard)",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                200,
+                240
+            ],
+            "webhookId": "deep-scrape-trigger"
+        },
+        {
+            "parameters": {
+                "jsCode": "// Construct Query Robustly in Code Node\nconst body = items[0].json.body;\n\n// Safely extract values with fallbacks\nconst platform = (body.platform || 'linkedin').toLowerCase();\nconst roles = Array.isArray(body.roles) ? body.roles : [body.roles || 'CEO'];\nconst industry = body.industry || 'Technology';\nconst location = body.location && body.location.city ? body.location.city : body.location || '';\n\n// Determine site operator based on platform\nlet siteOperator = `site:${platform}.com`;\nif (platform === 'linkedin') {\n    siteOperator = 'site:linkedin.com/in/';\n} else if (platform === 'twitter') {\n    siteOperator = 'site:twitter.com'; // or site:x.com\n} else if (platform === 'facebook') {\n    siteOperator = 'site:facebook.com/public'; // Use public profiles only\n}\n\n// Construct the Google Search Operator String\n// Example: site:linkedin.com/in/ \"CEO\" OR \"Founder\" \"SaaS\" \"New York\" \"email\" OR \"contact\"\nconst roleString = roles.map(r => `\"${r}\"`).join(' OR ');\n\n// We remove the hardcoded /in/ and use the smart operator\nconst query = `${siteOperator} ${roleString} \"${industry}\" \"${location}\" \"email\" OR \"contact\"`;\n\nreturn {\n  json: {\n    finalQuery: query\n  }\n};"
+            },
+            "id": "query-builder",
+            "name": "Build Search Query",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                420,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://api.apify.com/v2/acts/apify~google-search-scraper/run-sync-get-dataset-items",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "Authorization",
+                            "value": "Bearer {{$env.APIFY_API_TOKEN}}"
+                        }
+                    ]
+                },
+                "queryParameters": {
+                    "parameters": []
+                },
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "queries",
+                            "value": "={{ $json.finalQuery }}"
+                        },
+                        {
+                            "name": "resultsPerPage",
+                            "value": 20
+                        },
+                        {
+                            "name": "maxPagesPerQuery",
+                            "value": 1
+                        },
+                        {
+                            "name": "languageCode",
+                            "value": "en"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "apify-http",
+            "name": "HTTP Request (Apify Scrape)",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                640,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "// Handle Apify Response Structure Robustly\nconst responseData = items[0].json;\n\n// Debug: Log the structure to see what we actually got\n// console.log('Apify Response:', JSON.stringify(responseData));\n\nlet results = [];\n\n// Case 1: Direct Array (sometimes Apify returns array directly)\nif (Array.isArray(responseData)) {\n    results = responseData;\n} \n// Case 2: Nested under 'items' key (common in run-sync)\nelse if (responseData && Array.isArray(responseData.items)) {\n    results = responseData.items;\n}\n// Case 3: Nested under 'organicResults' (Google Search Scraper specific)\nelse if (responseData && Array.isArray(responseData.organicResults)) {\n    results = responseData.organicResults;\n}\n// Case 4: Single Item wrapped\nelse if (responseData && typeof responseData === 'object') {\n    // Sometimes n8n wraps the array for us\n    results = [responseData];\n}\n\nconst leads = [];\n\nresults.forEach(item => {\n  // Handle possibly nested result item\n  const title = item.title || item.name || '';\n  const description = item.description || item.snippet || '';\n  const url = item.url || item.link || '';\n  \n  if (!title && !url) return; // Skip empty/garbage results\n\n  // Basic Regex to find emails in description snippet\n  const emailRegex = /[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,6}/g;\n  const emails = description.match(emailRegex) || [];\n  const email = emails.length > 0 ? emails[0] : null;\n  \n  // Phone Regex (Simple Global)\n  const phoneRegex = /\\+?[0-9][0-9-]{7,15}/g;\n  const phones = description.match(phoneRegex) || [];\n  const phone = phones.length > 0 ? phones[0] : null;\n  \n  let initialScore = 'PENDING';\n  \n  // Validate Contact Info\n  if (!email && !phone) {\n    initialScore = 'Very Low';\n  }\n  \n  leads.push({\n    json: {\n      rawTitle: title,\n      rawDescription: description,\n      url,\n      email,\n      phone,\n      initialScore,\n      platform: 'Deep Scrape'\n    }\n  });\n});\n\n// Fallback: If no results found, return a dummy item to avoid breaking workflow completely\nif (leads.length === 0) {\n    return [{\n        json: {\n            name: 'No Leads Found',\n            initialScore: 'Very Low',\n            error: 'Empty results from scraper'\n        }\n    }];\n}\n\nreturn leads;"
+            },
+            "id": "validate-contacts",
+            "name": "Validate & Extract Contacts",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                860,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "key",
+                            "value": "={{$env.GEMINI_API_KEY}}"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "contents",
+                            "value": "={{ [{\n    \"parts\": [{\n      \"text\": \"Return ONLY a valid JSON object. Do not include markdown formatting or backticks. Analyze this raw text to extract: 1. `name` (Person's name OR Company Name if generic), 2. `company` (Organization Name if found), 3. `rating` (HOT, WARM, or COLD based on relevance to: \" + $('Webhook (Dashboard)').item.json.body.industry + \" and \" + $('Webhook (Dashboard)').item.json.body.roles.join(',') + \"), 4. `email` (If found), 5. `phone` (If found).\\n\\nRaw Title: \" + $json.rawTitle + \"\\nRaw Description: \" + $json.rawDescription + \"\\n\\nOutput Format: { \\\"name\\\": \\\"...\\\", \\\"company\\\": \\\"...\\\", \\\"rating\\\": \\\"HOT|WARM|COLD\\\", \\\"email\\\": \\\"...\\\", \\\"phone\\\": \\\"...\\\" }\"\n    }]\n  }] }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "gemini-score",
+            "name": "HTTP Request (Gemini AI Extraction)",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                1280,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{$json.initialScore}}",
+                            "operation": "notEqual",
+                            "value2": "Very Low"
+                        }
+                    ]
+                }
+            },
+            "id": "check-validity",
+            "name": "Is Contact Found?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                1080,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "// Parse Gemini AI Response JSON for ALL items\nreturn items.map((item, index) => {\n    // Gemini response is in item.json\n    const aiResponseText = item.json.candidates?.[0]?.content?.parts?.[0]?.text || \"{}\";\n\n    // Clean up markdown code blocks\n    const cleanJson = aiResponseText.replace(/```json/g, '').replace(/```/g, '').trim();\n\n    let aiData = {};\n    try {\n        aiData = JSON.parse(cleanJson);\n    } catch (e) {\n        aiData = { name: 'Unknown', company: 'Unknown', rating: 'PENDING' };\n    }\n\n    // Retrieve original data from the node BEFORE Gemini\n    const originalData = $('Is Contact Found?').all()[index].json;\n\n    // Remove initialScore to keep data clean\n    const { initialScore, ...cleanData } = originalData;\n\n    return {\n        json: {\n            ...cleanData,\n            name: aiData.name || originalData.rawTitle,\n            company: aiData.company || 'Start-up',\n            score: aiData.rating || 'WARM',\n            // Intelligent Merge: Use Regex result first, fallback to AI Extraction\n            email: originalData.email || aiData.email || null,\n            phone: originalData.phone || aiData.phone || null\n        }\n    };\n});"
+            },
+            "id": "parse-ai",
+            "name": "Parse AI Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                1500,
+                240
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "append",
+                "sheetId": "YOUR_SHEET_ID_HERE",
+                "range": "A:I",
+                "options": {}
+            },
+            "id": "save-sheets",
+            "name": "Save to Google Sheets",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 3,
+            "position": [
+                1720,
+                240
+            ],
+            "credentials": {
+                "googleSheetsOAuth2Api": {
+                    "id": "GOOGLE_SHEETS_CRED_ID",
+                    "name": "Google Sheets"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "Webhook (Dashboard)": {
+            "main": [
+                [
+                    {
+                        "node": "Build Search Query",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Build Search Query": {
+            "main": [
+                [
+                    {
+                        "node": "HTTP Request (Apify Scrape)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "HTTP Request (Apify Scrape)": {
+            "main": [
+                [
+                    {
+                        "node": "Validate & Extract Contacts",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Validate & Extract Contacts": {
+            "main": [
+                [
+                    {
+                        "node": "Is Contact Found?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Is Contact Found?": {
+            "main": [
+                [
+                    {
+                        "node": "HTTP Request (Gemini AI Extraction)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "HTTP Request (Gemini AI Extraction)": {
+            "main": [
+                [
+                    {
+                        "node": "Parse AI Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Parse AI Data": {
+            "main": [
+                [
+                    {
+                        "node": "Save to Google Sheets",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

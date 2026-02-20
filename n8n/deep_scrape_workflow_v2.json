@@ -1,0 +1,164 @@
+{
+    "name": "Deep Scrape Engine V2",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "deep-scrape",
+                "options": {}
+            },
+            "name": "Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                240,
+                300
+            ],
+            "webhookId": "deep-scrape-trigger"
+        },
+        {
+            "parameters": {
+                "functionCode": "// Construct Advanced Boolean Search Queries for Deep Scraping\nconst body = items[0].json.body;\nconst platform = body.platform;\nconst industry = body.industry;\nconst roles = body.roles || [];\nconst location = body.location || {};\nconst country = location.country || '';\nconst city = location.city || '';\n\nconst queries = [];\n\n// Determine Site Operator based on Platform\nlet siteOperator = '';\nswitch (platform) {\n  case 'linkedin':\n    siteOperator = 'site:linkedin.com/in/';\n    break;\n  case 'instagram':\n    siteOperator = 'site:instagram.com/';\n    break;\n  case 'twitter':\n    siteOperator = 'site:twitter.com/';\n    break;\n  case 'facebook':\n    siteOperator = 'site:facebook.com/public';\n    break;\n  default:\n    siteOperator = 'site:linkedin.com/in/';\n}\n\n// Generate Queries for each Role (to maximize breadth)\nroles.forEach(role => {\n  // Query: site:linkedin.com/in/ \"CEO\" \"SaaS\" \"New York\"\n  const query = `${siteOperator} \"${role}\" \"${industry}\" \"${city} ${country}\"`.trim();\n  queries.push({\n    json: {\n      query,\n      platform,\n      role,\n      industry,\n      location: `${city}, ${country}`,\n      timestamp: new Date().toISOString()\n    }\n  });\n});\n\nreturn queries;"
+            },
+            "name": "Query Builder (Function)",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                460,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "resource": "actor",
+                "operation": "run",
+                "actorId": "apify/google-search-scraper",
+                "jsonParameters": "={\n  \"queries\": \"{{$node[\"Query Builder (Function)\"].json[\"query\"]}}\",\n  \"maxPagesPerQuery\": 1,\n  \"resultsPerPage\": 50,\n  \"customData\": {\n    \"role\": \"{{$node[\"Query Builder (Function)\"].json[\"role\"]}}\",\n    \"industry\": \"{{$node[\"Query Builder (Function)\"].json[\"industry\"]}}\"\n  }\n}"
+            },
+            "name": "Apify - Google X-Ray",
+            "type": "n8n-nodes-base.apify",
+            "typeVersion": 1,
+            "position": [
+                680,
+                300
+            ],
+            "credentials": {
+                "apifyApi": {
+                    "id": "YOUR_APIFY_CRED_ID",
+                    "name": "Apify account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "functionCode": "// Normalize Scraped Data\nconst results = items[0].json.body || []; // Apify usually returns an array in body\nconst refined = [];\n\nresults.forEach(item => {\n   // Extract basic fields from Google Search Result\n   const title = item.title || '';\n   const description = item.description || '';\n   const url = item.url || '';\n   \n   // Basic parsing logic (can be replaced with OpenAI for better accuracy)\n   const name = title.split('|')[0].split('-')[0].trim();\n   \n   refined.push({\n     json: {\n       name,\n       title,\n       description,\n       url,\n       score: 'PENDING',\n       status: 'New Lead',\n       source: 'Deep Scrape',\n       scraped_at: new Date().toISOString()\n     }\n   });\n});\n\nreturn refined;"
+            },
+            "name": "Data Normalizer",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                900,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "append",
+                "sheetId": "YOUR_GOOGLE_SHEET_ID",
+                "range": "A:F",
+                "options": {}
+            },
+            "name": "Save to Google Sheets",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 1,
+            "position": [
+                1120,
+                300
+            ],
+            "credentials": {
+                "googleSheetsOAuth2Api": {
+                    "id": "YOUR_G_SHEETS_CRED_ID",
+                    "name": "Google Sheets account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "channel": "lead-gen-alerts",
+                "text": "=🚀 Deep Scrape Complete! \n\nFound {{items.length}} new leads for \"{{$node[\"Webhook\"].json[\"body\"][\"industry\"]}}\" in {{$node[\"Webhook\"].json[\"body\"][\"location\"][\"country\"]}}.\nCheck Google Sheets for details.",
+                "attachments": [],
+                "otherOptions": {}
+            },
+            "name": "Slack Notification",
+            "type": "n8n-nodes-base.slack",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                300
+            ],
+            "credentials": {
+                "slackApi": {
+                    "id": "YOUR_SLACK_CRED_ID",
+                    "name": "Slack account"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Query Builder (Function)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Query Builder (Function)": {
+            "main": [
+                [
+                    {
+                        "node": "Apify - Google X-Ray",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Apify - Google X-Ray": {
+            "main": [
+                [
+                    {
+                        "node": "Data Normalizer",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Data Normalizer": {
+            "main": [
+                [
+                    {
+                        "node": "Save to Google Sheets",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Save to Google Sheets": {
+            "main": [
+                [
+                    {
+                        "node": "Slack Notification",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

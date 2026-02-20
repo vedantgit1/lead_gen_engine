@@ -1,0 +1,155 @@
+{
+    "name": "Campaign Email Sender",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "email-campaign",
+                "options": {}
+            },
+            "id": "1",
+            "name": "Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                460,
+                340
+            ],
+            "webhookId": "email-campaign-trigger"
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{ $json.body.type }}",
+                            "operation": "equal",
+                            "value2": "EMAIL_CAMPAIGN"
+                        }
+                    ]
+                }
+            },
+            "id": "2",
+            "name": "Filter Request",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                680,
+                340
+            ]
+        },
+        {
+            "parameters": {
+                "fieldToSplitOut": "body.leads",
+                "options": {}
+            },
+            "id": "3",
+            "name": "Split Leads",
+            "type": "n8n-nodes-base.itemLists",
+            "typeVersion": 3,
+            "position": [
+                900,
+                340
+            ]
+        },
+        {
+            "parameters": {
+                "amount": 2,
+                "unit": "minutes"
+            },
+            "id": "4",
+            "name": "Safety Delay",
+            "type": "n8n-nodes-base.wait",
+            "typeVersion": 1,
+            "position": [
+                1120,
+                340
+            ],
+            "webhookId": "wait-webhook"
+        },
+        {
+            "parameters": {
+                "resource": "message",
+                "subject": "={{ $('Webhook').item.json.body.subject }}",
+                "message": "={{ $('Webhook').item.json.body.body.replace('{name}', $json.name) }}",
+                "toEmail": "={{ $json.email }}"
+            },
+            "id": "5",
+            "name": "Gmail Sender",
+            "type": "n8n-nodes-base.gmail",
+            "typeVersion": 2,
+            "position": [
+                1340,
+                340
+            ],
+            "credentials": {
+                "gmailOAuth2": {
+                    "id": "YOUR_GMAIL_ID",
+                    "name": "Gmail account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "options": {}
+            },
+            "id": "6",
+            "name": "Loop Over Items",
+            "type": "n8n-nodes-base.splitInBatches",
+            "typeVersion": 3,
+            "position": [
+                1560,
+                340
+            ]
+        }
+    ],
+    "pinData": {},
+    "connections": {
+        "Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Filter Request",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Filter Request": {
+            "main": [
+                [
+                    {
+                        "node": "Split Leads",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Split Leads": {
+            "main": [
+                [
+                    {
+                        "node": "Safety Delay",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Safety Delay": {
+            "main": [
+                [
+                    {
+                        "node": "Gmail Sender",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "active": false,
+    "settings": {}
+}

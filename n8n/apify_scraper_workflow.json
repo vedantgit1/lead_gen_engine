@@ -1,0 +1,152 @@
+{
+    "name": "Apify Omni-Scraper",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "apify-scrape",
+                "options": {}
+            },
+            "id": "1",
+            "name": "Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                460,
+                340
+            ],
+            "webhookId": "apify-scraper-trigger"
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{ $json.body.type }}",
+                            "operation": "equal",
+                            "value2": "SCRAPE_JOB"
+                        }
+                    ]
+                }
+            },
+            "id": "2",
+            "name": "Filter Logic",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                680,
+                340
+            ]
+        },
+        {
+            "parameters": {
+                "resource": "actor",
+                "operation": "run",
+                "actorId": "apify/instagram-scraper",
+                "jsonParameters": "={\n  \"search\": \"{{$json.body.roles.join(' ')}} {{$json.body.industry}}\",\n  \"limit\": 50\n}"
+            },
+            "id": "3",
+            "name": "Apify - Instagram",
+            "type": "n8n-nodes-base.apify",
+            "typeVersion": 1,
+            "position": [
+                1000,
+                240
+            ],
+            "credentials": {
+                "apifyApi": {
+                    "id": "YOUR_APIFY_CRED_ID",
+                    "name": "Apify account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "resource": "actor",
+                "operation": "run",
+                "actorId": "apify/linkedin-scraper",
+                "jsonParameters": "={\n  \"keywords\": \"{{$json.body.roles.join(' ')}}\",\n  \"location\": \"{{$json.body.location.city}}, {{$json.body.location.country}}\",\n  \"industry\": \"{{$json.body.industry}}\"\n}"
+            },
+            "id": "4",
+            "name": "Apify - LinkedIn",
+            "type": "n8n-nodes-base.apify",
+            "typeVersion": 1,
+            "position": [
+                1000,
+                440
+            ],
+            "credentials": {
+                "apifyApi": {
+                    "id": "YOUR_APIFY_CRED_ID",
+                    "name": "Apify account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{ $json.body.platform }}",
+                            "operation": "equal",
+                            "value2": "linkedin"
+                        }
+                    ]
+                }
+            },
+            "id": "5",
+            "name": "Check Platform",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                840,
+                340
+            ]
+        }
+    ],
+    "pinData": {},
+    "connections": {
+        "Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Filter Logic",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Filter Logic": {
+            "main": [
+                [
+                    {
+                        "node": "Check Platform",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Check Platform": {
+            "main": [
+                [
+                    {
+                        "node": "Apify - LinkedIn",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Apify - Instagram",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "active": false,
+    "settings": {}
+}
