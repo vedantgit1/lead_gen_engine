@@ -21,14 +21,16 @@ CREATE TABLE public.leads_v2 (
 -- 2. Enable Row Level Security (RLS)
 ALTER TABLE public.leads_v2 ENABLE ROW LEVEL SECURITY;
 
--- 3. Create Policies
--- Allow Dashboard to read all leads
-CREATE POLICY "Allow Public Read V2" ON public.leads_v2
-FOR SELECT USING (true);
+-- 3. Create Least-Privilege Policies (drop legacy wide-open policies first)
+DROP POLICY IF EXISTS "Allow Public Read V2" ON public.leads_v2;
+DROP POLICY IF EXISTS "Allow Service Role Write V2" ON public.leads_v2;
 
--- Allow n8n (using anon key for now, or service role) to insert/update
-CREATE POLICY "Allow Service Role Write V2" ON public.leads_v2
-FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Authenticated Read V2" ON public.leads_v2
+FOR SELECT TO authenticated USING (auth.uid() IS NOT NULL);
+
+-- Only authenticated users or service_role (backend/n8n) should write leads
+CREATE POLICY "Authenticated Write V2" ON public.leads_v2
+FOR ALL TO authenticated USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
 
 -- 4. Enable Realtime
 -- This command ensures 'leads_v2' is widely broadcasted for instant updates

@@ -35,14 +35,19 @@ END $$;
 -- 3. Enable Row Level Security (RLS)
 ALTER TABLE public.leads ENABLE ROW LEVEL SECURITY;
 
--- 4. Create Policies (Only if not exists)
+-- 4. Create Least-Privilege Policies (drop any legacy wide-open policies first)
+DROP POLICY IF EXISTS "Allow Public Read" ON public.leads;
+DROP POLICY IF EXISTS "Allow Service Role Writ" ON public.leads;
+
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'leads' AND policyname = 'Allow Public Read') THEN
-        CREATE POLICY "Allow Public Read" ON public.leads FOR SELECT USING (true);
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'leads' AND policyname = 'Authenticated Read Leads') THEN
+        CREATE POLICY "Authenticated Read Leads" ON public.leads
+        FOR SELECT TO authenticated USING (auth.uid() IS NOT NULL);
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'leads' AND policyname = 'Allow Service Role Writ') THEN
-        CREATE POLICY "Allow Service Role Writ" ON public.leads FOR ALL USING (true) WITH CHECK (true);
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'leads' AND policyname = 'Authenticated Write Leads') THEN
+        CREATE POLICY "Authenticated Write Leads" ON public.leads
+        FOR ALL TO authenticated USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
     END IF;
 END $$;
 
@@ -58,6 +63,8 @@ BEGIN
 END $$;
 
 -- 6. Create User Settings Table
+-- IMPORTANT: Never store third-party secret keys (such as vapi_api_key) in anon-accessible tables.
+-- Restrict user_settings to service_role only (server-side proxy) or scope strictly by user_id = auth.uid().
 CREATE TABLE IF NOT EXISTS public.user_settings (
   id text PRIMARY KEY,
   vapi_api_key text,
@@ -66,13 +73,15 @@ CREATE TABLE IF NOT EXISTS public.user_settings (
   updated_at timestamp with time zone DEFAULT now()
 );
 
--- 7. Enable RLS on user_settings (Opt-out for now to allow simple mockup, or explicitly allow all operations)
--- Since the frontend uses anon key without auth, we allow all operations.
+-- 7. Enable RLS on user_settings (service_role only — blocks anon and untrusted client access)
 ALTER TABLE public.user_settings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow All" ON public.user_settings;
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'user_settings' AND policyname = 'Allow All') THEN
-        CREATE POLICY "Allow All" ON public.user_settings FOR ALL USING (true) WITH CHECK (true);
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'user_settings' AND policyname = 'Service Role Only') THEN
+        CREATE POLICY "Service Role Only" ON public.user_settings
+        FOR ALL TO service_role USING (true) WITH CHECK (true);
     END IF;
 END $$;

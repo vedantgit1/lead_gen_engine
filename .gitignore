@@ -12,6 +12,14 @@ dist
 dist-ssr
 *.local
 
+# Environment files & local debug outputs
+.env
+.env.*
+!.env.example
+eslint.txt
+eslint_output.txt
+playwright_err.txt
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
